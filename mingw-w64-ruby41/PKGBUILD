@@ -1,0 +1,112 @@
+_realname=ruby
+pkgbase=mingw-w64-ruby41
+pkgname="${MINGW_PACKAGE_PREFIX}-ruby41"
+# version used by MRI
+pkgver2=4.1.0
+# version used by pacman
+pkgver="${pkgver2/-/.}"
+pkgrel=1
+pkgdesc="An object-oriented language for quick and easy programming (mingw-w64)"
+arch=('any')
+mingw_arch=('ucrt64' 'clangarm64')
+url="https://www.ruby-lang.org/en"
+license=("BSD, custom")
+makedepends=("${MINGW_PACKAGE_PREFIX}-cc"
+             "${MINGW_PACKAGE_PREFIX}-pkgconf"
+             "${MINGW_PACKAGE_PREFIX}-rust"
+             autoconf automake libtool patch make)
+depends=("${MINGW_PACKAGE_PREFIX}-gmp"
+         "${MINGW_PACKAGE_PREFIX}-libffi"
+         "${MINGW_PACKAGE_PREFIX}-libyaml"
+         "${MINGW_PACKAGE_PREFIX}-openssl>=4.0.0"
+         "${MINGW_PACKAGE_PREFIX}-libunwind"
+         "${MINGW_PACKAGE_PREFIX}-zlib"
+         "${MINGW_PACKAGE_PREFIX}-libwinpthread-git")
+options=('staticlibs' 'strip')
+source=("https://cache.ruby-lang.org/pub/ruby/${pkgver2%.*}/${_realname}-${pkgver2}.tar.xz"
+        0001-Add-C-ext-win32-dll_directory-as-an-alternative-to-f.patch
+        0015-Windows-Change-command-line-interface-to-UTF-8.patch
+        0017-Windows-Allow-YJIT-on-MINGW-toolset.patch
+        0018-MINGW-Fix-test-for-leaked-symbols-when-YJIT-is-enabl.patch
+        ruby.ico
+        rubyw.ico
+        placeholder.manifest.xml)
+
+# To update SHA256 hashs run: ridk exec sh -c "updpkgsums PKGBUILD"
+
+sha256sums=('8376efd7f7bc01d7ab3af91da06f84eac2116092a06f1d01123eef4c0aba0236'
+            'a50c81ab8c178689485257f8eaa70bd8184b878a798780084668f838912e2832'
+            'b9a9c54ea7892b1134180159f95b8e07795056a67d010e161da496e31d827c1e'
+            '8d2fa0e9c15a00660252189956081f50821bdd1faf16c6a8f3fbe39e004539d5'
+            '33afdb1ce1e25b8e004d9b88116882dca84af3d1f7a522a4ea739726ca2dff51'
+            '6c80ba2ca49840e387a08b7fedc6e7acd298ac2ec853155209efb2af20397b22'
+            'c30fb04ac0e88ba634daaa811a81ea5a75027646617b895acd14df9518a4a55a'
+            'c7a555d4826453efe7e33a2ebf78462b1fa665dffd7e4972143b48b1c9c71375')
+
+prepare() {
+  cd ${srcdir}/${_realname}-${pkgver2}
+  rm -rf ext/win32/dll_directory
+  rm -f test/-ext-/win32/test_cxx_catch.rb
+  patch -p1 -i ${srcdir}/0001-Add-C-ext-win32-dll_directory-as-an-alternative-to-f.patch
+  patch -p1 -i ${srcdir}/0015-Windows-Change-command-line-interface-to-UTF-8.patch
+  patch -p1 -i ${srcdir}/0017-Windows-Allow-YJIT-on-MINGW-toolset.patch
+  patch -p1 -i ${srcdir}/0018-MINGW-Fix-test-for-leaked-symbols-when-YJIT-is-enabl.patch
+  autoreconf -fi
+}
+
+build() {
+  mkdir -p build-${MSYSTEM} && cd build-${MSYSTEM}
+  CFLAGS="-O3 -fstack-protector-strong"
+  PLACEHOLDER_DLL_RES=`cygpath -m ${srcdir}/build-${MSYSTEM}/placeholder-manifest-dll.res`
+  LDFLAGS="-pipe -s -fstack-protector-strong ${PLACEHOLDER_DLL_RES} -lpthread"
+  CXXFLAGS+=" -Wno-dll-attribute-on-redeclaration"
+  CPPFLAGS+=" -DSIZEOF_RB_LEN_T=8"
+
+  # Only clang has a specific option to warn about rb_len_t => long conversion
+  if [[ "${MSYSTEM}" =~ ^CLANG ]]; then
+    CFLAGS+=" -Wshorten-64-to-32"
+  fi
+
+  cp ${srcdir}/*.ico .
+  cp ${srcdir}/placeholder.manifest.xml .
+  echo "2 24 placeholder.manifest.xml" > placeholder-manifest-dll.rc
+  windres --input placeholder-manifest-dll.rc --output ${srcdir}/build-${MSYSTEM}/placeholder-manifest-dll.res --output-format=coff
+
+  ../${_realname}-${pkgver2}/configure \
+    --prefix=${MINGW_PREFIX} \
+    --build=${MINGW_CHOST} \
+    --host=${MINGW_CHOST} \
+    --target=${MINGW_CHOST} \
+    --with-out-ext=readline,pty,syslog \
+    --enable-yjit \
+    extra_warnflags="-Wno-dll-attribute-on-redeclaration"
+
+  make showflags main V=1
+
+  echo "Generate RI and HTML documentation"
+  # Make rdoc outputs so many lines -> print dots only
+  make rdoc html 2>&1 | ./miniruby -ne "STDERR.print '.'"
+}
+
+check() {
+  cd build-${MSYSTEM}
+  echo $PATH
+  make -l "TESTOPTS=-q" btest test-basic
+  # TODO: Full tests fail currently
+  # make -l "TESTOPTS=-q" test-all || true
+}
+
+package() {
+  cd build-${MSYSTEM}
+  make -f GNUmakefile DESTDIR="${pkgdir}${MINGW_PREFIX}" install
+  for script in gem; do
+    install ${srcdir}/ruby-${pkgver2}/bin/${script} \
+      ${pkgdir}${MINGW_PREFIX}/bin/
+  done
+
+  # Remove placeholder manifest from packaged rbconfig
+  # The flags are inherited from the ruby build but not inteded for builds on the target system
+  sed -i "s# ${PLACEHOLDER_DLL_RES}##g" ${pkgdir}/${MINGW_PREFIX}/lib/ruby/*/*/rbconfig.rb
+  # Ruby adds -Wno-shorten-64-to-32 on MINGW, but extensions should warn instead
+  sed -i "s# -Wno-shorten-64-to-32##g" ${pkgdir}/${MINGW_PREFIX}/lib/ruby/*/*/rbconfig.rb
+}

@@ -1,0 +1,101 @@
+From f525c0d1b4a9611ba28fa0ec59ac4459671d6705 Mon Sep 17 00:00:00 2001
+From: Lars Kanis <lars@greiz-reinsdorf.de>
+Date: Fri, 18 Dec 2026 22:16:27 +0100
+Subject: [PATCH 2/2] MINGW: Fix test for leaked symbols when YJIT is enabled
+
+This changes the leaked-globals tests to check libruby-static.a
+but not the object files. This is because the symbols from the rust
+object files are not actually exported.
+
+Also change the definition of nl_langinfo_codeset
+to be prefixed by "ruby_", so that it isn't considered as leaked.
+---
+ cygwin/GNUmakefile.in | 7 +++++++
+ localeinit.c          | 4 ++--
+ missing/langinfo.c    | 4 ++--
+ template/Makefile.in  | 5 +++--
+ 4 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/cygwin/GNUmakefile.in b/cygwin/GNUmakefile.in
+index dd13b5decdc..f14a9faf5d9 100644
+--- a/cygwin/GNUmakefile.in
++++ b/cygwin/GNUmakefile.in
+@@ -39,6 +39,13 @@ WPROGRAM = $(RUBYW_INSTALL_NAME)$(EXEEXT)
+ 
+ include $(srcdir)/template/GNUmakefile.in
+ 
++ifneq ($(filter mingw%,$(target_os)),)
++# The leak test on MINGW should check libruby only,
++# since the DLL is built with a DEF file.
++override COMMONOBJS_FOR_LEAKED_GLOBALS := $(LIBRUBY_A)
++override LIBRUBY_FOR_LEAKED_GLOBALS :=
++endif
++
+ SOLIBS := $(DLL_BASE_NAME).res.$(OBJEXT) $(SOLIBS)
+ override EXTOBJS += $(if $(filter-out $(RUBYW_INSTALL_NAME),$(@:$(EXEEXT)=)),$(RUBY_INSTALL_NAME),$(@:$(EXEEXT)=)).res.$(OBJEXT)
+ RCFILES = $(RUBY_INSTALL_NAME).rc $(RUBYW_INSTALL_NAME).rc $(DLL_BASE_NAME).rc
+diff --git a/localeinit.c b/localeinit.c
+index 49919f75347..b69294d7597 100644
+--- a/localeinit.c
++++ b/localeinit.c
+@@ -42,8 +42,8 @@ locale_charmap(VALUE (*conv)(const char *))
+ #if defined _WIN32 || defined __CYGWIN__
+     char cp[SIZEOF_CP_NAME];
+ # ifdef __CYGWIN__
+-    const char *nl_langinfo_codeset(void);
+-    codeset = nl_langinfo_codeset();
++    const char *ruby_nl_langinfo_codeset(void);
++    codeset = ruby_nl_langinfo_codeset();
+ # endif
+     if (!codeset) {
+         UINT codepage = ruby_w32_codepage[0];
+diff --git a/missing/langinfo.c b/missing/langinfo.c
+index 0274a378f56..b40ed3d253e 100644
+--- a/missing/langinfo.c
++++ b/missing/langinfo.c
+@@ -61,7 +61,7 @@
+ static char buf[16];
+ 
+ const char *
+-nl_langinfo_codeset(void)
++ruby_nl_langinfo_codeset(void)
+ {
+   const char *l, *p;
+   int n;
+@@ -130,7 +130,7 @@ char *nl_langinfo(nl_item item)
+   const char *codeset;
+   if (item != CODESET)
+     return NULL;
+-  codeset = nl_langinfo_codeset();
++  codeset = ruby_nl_langinfo_codeset();
+   if (!codeset) codeset = C_CODESET;
+   return (char *)codeset;
+ }
+diff --git a/template/Makefile.in b/template/Makefile.in
+index f9d2405d5d8..b9bb0ec59e4 100644
+--- a/template/Makefile.in
++++ b/template/Makefile.in
+@@ -745,9 +745,10 @@ un-runnable:
+ 	$(Q) exit 1
+ 
+ LIBRUBY_FOR_LEAKED_GLOBALS = $(enable_shared:no=)
++COMMONOBJS_FOR_LEAKED_GLOBALS = $(COMMONOBJS)
+ yes-test-basic: $(DOT_WAIT) test-leaked-globals
+ leaked-globals: test-leaked-globals
+-yes-test-leaked-globals-precheck: $(COMMONOBJS) prog $(tooldir)/leaked-globals
++yes-test-leaked-globals-precheck: $(COMMONOBJS_FOR_LEAKED_GLOBALS) prog $(tooldir)/leaked-globals
+ test-leaked-globals: yes-test-leaked-globals
+ yes-test-leaked-globals: yes-test-leaked-globals-precheck
+ 	$(ACTIONS_GROUP)
+@@ -756,7 +757,7 @@ yes-test-leaked-globals: yes-test-leaked-globals-precheck
+ 	  SYMBOLS_IN_EMPTYLIB="@XSYMBOLS_IN_EMPTYLIB@" \
+ 	  EXTSTATIC="$(EXTSTATIC)" \
+ 	  PLATFORM=$(hdrdir)/ruby/$(PLATFORM_DIR).h $(srcdir)/configure.ac \
+-	  $(COMMONOBJS) $(LIBRUBY_FOR_LEAKED_GLOBALS:yes=$(LIBRUBY_SO))
++	  $(COMMONOBJS_FOR_LEAKED_GLOBALS) $(LIBRUBY_FOR_LEAKED_GLOBALS:yes=$(LIBRUBY_SO))
+ 	$(ACTIONS_ENDGROUP)
+ 
+ yesterday:
+-- 
+2.52.0.windows.1
+
