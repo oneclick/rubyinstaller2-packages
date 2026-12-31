@@ -38,7 +38,7 @@ noextract=("snapshot-master.tar.xz")
 sha256sums=('SKIP'
             'a50c81ab8c178689485257f8eaa70bd8184b878a798780084668f838912e2832'
             'b9a9c54ea7892b1134180159f95b8e07795056a67d010e161da496e31d827c1e'
-            '73f39d96a0d1258367890c0f9d50a99d5d10b2d35d30ea408285811271e7422e'
+            'c11eb95061592d94d3a0f583d076b54c99364cb52a310c595b3bd859f9ea7121'
             '6c80ba2ca49840e387a08b7fedc6e7acd298ac2ec853155209efb2af20397b22'
             'c30fb04ac0e88ba634daaa811a81ea5a75027646617b895acd14df9518a4a55a'
             'c7a555d4826453efe7e33a2ebf78462b1fa665dffd7e4972143b48b1c9c71375')
@@ -47,6 +47,7 @@ prepare() {
   bsdtar -xf snapshot-master.tar.xz || true
   cd ${srcdir}/snapshot-master
   rm -rf ext/win32/dll_directory
+  rm -f test/-ext-/win32/test_cxx_catch.rb
   patch -p1 -i ${srcdir}/0001-Add-C-ext-win32-dll_directory-as-an-alternative-to-f.patch
   patch -p1 -i ${srcdir}/0015-Windows-Change-command-line-interface-to-UTF-8.patch
   patch -p1 -i ${srcdir}/0017-Windows-Allow-YJIT-on-MINGW-toolset.patch
